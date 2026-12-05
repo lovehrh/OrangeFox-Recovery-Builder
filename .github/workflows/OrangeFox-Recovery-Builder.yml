@@ -27,20 +27,6 @@ on:
         description: 'Build Target (boot / recovery / vendorboot)'
         required: true
         default: 'boot'
-      LDCHECK:
-        description: 'Path of blobs to check' 
-        required: true
-        default: 'system/bin/qseecomd'
-      RECOVERY_TAR:
-        description: 'Release recovery.tar For Samsung devices'
-        required: false
-        default: false
-        type: boolean
-      RECOVERY_INSTALLER:
-        description: 'Include recovery installer zip'
-        type: boolean
-        required: true
-        default: true
 
 jobs:
   build:
@@ -85,67 +71,32 @@ jobs:
       run: |
         cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
         git clone ${{ github.event.inputs.DEVICE_TREE }} -b ${{ github.event.inputs.DEVICE_TREE_BRANCH }} ./${{ github.event.inputs.DEVICE_PATH }}
-        cd ${{ github.event.inputs.DEVICE_PATH }}
-        echo "COMMIT_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV
 
-    - name: Debug Device Tree
-      run: |
-        echo "=== 设备树目录内容 ==="
-        ls -la ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/
-        echo "=== AndroidProducts.mk ==="
-        cat ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/AndroidProducts.mk || echo "AndroidProducts.mk 不存在"
-        echo "=== twrp_ossi.mk 是否存在 ==="
-        cat ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/twrp_ossi.mk || echo "twrp_ossi.mk 不存在"
-
-    - name: Building OrangeFox
+    - name: Force Fix Charset & Build
       run: |
         cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
+        
+        # 强制写入绝对正确的纯英文文件，覆盖任何污染
+        cat << 'EOF' > device/oplus/ossi/AndroidProducts.mk
+        PRODUCT_MAKEFILES := device/oplus/ossi/twrp_ossi.mk
+        COMMON_LUNCH_CHOICES := twrp_ossi-eng
+        EOF
+        
+        cat << 'EOF' > device/oplus/ossi/twrp_ossi.mk
+        $(call inherit-product, $(SRC_TARGET_DIR)/product/core_64_bit.mk)
+        $(call inherit-product-if-exists, vendor/twrp/config/common.mk)
+        $(call inherit-product, device/oplus/ossi/device.mk)
+        PRODUCT_DEVICE := ossi
+        PRODUCT_NAME := twrp_ossi
+        PRODUCT_BRAND := oplus
+        PRODUCT_MODEL := ossi
+        PRODUCT_MANUFACTURER := oplus
+        EOF
+        
+        echo 'LOCAL_PATH := $(call my-dir)' > device/oplus/ossi/Android.mk
+
         set +e
         source build/envsetup.sh
         export ALLOW_MISSING_DEPENDENCIES=true
         set -e
         lunch twrp_ossi-eng && make clean && mka adbd ${{ github.event.inputs.BUILD_TARGET }}image
-
-    - name: Set Build Date
-      run: |
-        echo "BUILD_DATE=$(date +%Y%m%d)" >> $GITHUB_ENV
-
-    - name: Check if Recovery Exist
-      run: |
-        cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
-        if [ -f out/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img ]; then
-            echo "CHECK_IMG_IS_OK=true" >> $GITHUB_ENV
-            echo "FILE_PATH=${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/out/target/product/${{ github.event.inputs.DEVICE_NAME }}" >> $GITHUB_ENV
-            echo "MD5_IMG=$(md5sum out/target/product/${{ github.event.inputs.DEVICE_NAME }}/OrangeFox*.img | cut -d ' ' -f 1)" >> $GITHUB_ENV
-        else
-            echo "Recovery out directory is empty."
-            cd Exit
-        fi
-
-    - name: Rename the Recovery
-      run: |
-        cd ${{ env.FILE_PATH }}/
-        if [ "${{ github.event.inputs.BUILD_TARGET }}" = "boot" ]; then
-          mv OrangeFox*.img boot.img
-          echo "RECOVERY_TYPE=boot" >> $GITHUB_ENV
-        elif [ "${{ github.event.inputs.BUILD_TARGET }}" = "recovery" ]; then
-          mv OrangeFox*.img recovery.img
-          echo "RECOVERY_TYPE=recovery" >> $GITHUB_ENV
-        elif [ "${{ github.event.inputs.BUILD_TARGET }}" = "vendorboot" ]; then
-          mv OrangeFox*.img vendor_boot.img
-          echo "RECOVERY_TYPE=vendor_boot" >> $GITHUB_ENV
-        fi
-      continue-on-error: true
-
-    - name: Upload to Release
-      if: env.CHECK_IMG_IS_OK == 'true'
-      uses: softprops/action-gh-release@v1
-      with:
-        files: |
-          ${{ env.FILE_PATH }}/${{ env.RECOVERY_TYPE }}.img
-        name: Unofficial OrangeFox for ${{ github.event.inputs.DEVICE_NAME }} // ${{ env.BUILD_DATE }}
-        tag_name: ${{ github.run_id }}
-        body: |
-          Build: ${{ github.event.inputs.MANIFEST_BRANCH }}
-          Device: [Device Tree/Branch](${{ github.event.inputs.DEVICE_TREE }}/tree/${{ github.event.inputs.DEVICE_TREE_BRANCH }})
-          Commit: Most recent [commit](${{ github.event.inputs.DEVICE_TREE }}/commit/${{ env.COMMIT_ID }}) during building.
