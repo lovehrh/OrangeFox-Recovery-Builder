@@ -88,6 +88,15 @@ jobs:
         cd ${{ github.event.inputs.DEVICE_PATH }}
         echo "COMMIT_ID=$(git rev-parse HEAD)" >> $GITHUB_ENV
 
+    - name: Debug Device Tree
+      run: |
+        echo "=== 设备树目录内容 ==="
+        ls -la ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/
+        echo "=== AndroidProducts.mk ==="
+        cat ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/AndroidProducts.mk || echo "AndroidProducts.mk 不存在"
+        echo "=== twrp_ossi.mk 是否存在 ==="
+        cat ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}/${{ github.event.inputs.DEVICE_PATH }}/twrp_ossi.mk || echo "twrp_ossi.mk 不存在"
+
     - name: Building OrangeFox
       run: |
         cd ${GITHUB_WORKSPACE}/OrangeFox/fox_${{ github.event.inputs.MANIFEST_BRANCH }}
